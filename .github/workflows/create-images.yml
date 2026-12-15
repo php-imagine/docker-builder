@@ -148,8 +148,12 @@ jobs:
         run: docker exec -t imagine-${{ matrix.php-version }} ls -al /usr/local/bin/
       -
         # This must be the first step that uses apt: by installing system packages, install-php-extensions fixes the apt repositories of archived Debian versions
-        name: Install exif PHP extension
-        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --apt-debian-fix-archived=yes --fix-letsencrypt=yes --keep-systempackager-cache=yes exif
+        # PHPUnit requires mbstring, and the official images of PHP 8.6 don't include it
+        name: Install mbstring and exif PHP extensions
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --apt-debian-fix-archived=yes --fix-letsencrypt=yes --keep-systempackager-cache=yes mbstring exif
+      -
+        name: Check mbstring PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} php --ri mbstring
       -
         name: Check exif PHP extension
         run: docker exec -t imagine-${{ matrix.php-version }} php --ri exif
