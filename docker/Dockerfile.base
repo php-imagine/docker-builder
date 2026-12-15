@@ -7,10 +7,8 @@ ARG PHP_VERSION_DOCKERSUFFIX=""
 
 FROM php:${PHP_VERSION}${PHP_VERSION_DOCKERSUFFIX}-cli
 
-COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=ghcr.io/mlocati/install-php-extensions:latest /usr/bin/install-php-extensions /usr/local/bin/
 
 COPY imagine-utilities /usr/local/bin/
 
 COPY --chmod=0777 imagine-install /usr/local/bin/
-
-COPY --chmod=0777 imagine-fix-apt /usr/local/bin/

@@ -56,9 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         php-version:
-          - "5.5"
-          - "5.6"
-          - "7.0"
           - "7.1"
           - "7.2"
           - "7.3"
@@ -70,6 +67,10 @@ jobs:
           - "8.4"
           - "8.5"
           - "8.6"
+        include:
+          # No xdebug release supports PHP 8.6 yet
+          - php-version: "8.6"
+            xdebug: gh:xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
     steps:
       -
         name: Checkout
@@ -98,17 +99,18 @@ jobs:
         name: Temp
         run: docker exec -t imagine-${{ matrix.php-version }} ls -al /usr/local/bin/
       -
-        name: Fix apt
-        run: docker exec -t imagine-${{ matrix.php-version }} imagine-fix-apt
+        # This must be the first step that uses apt: by installing system packages, install-php-extensions fixes the apt repositories of archived Debian versions
+        name: Install exif PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --apt-debian-fix-archived=yes --fix-letsencrypt=yes --keep-systempackager-cache=yes exif
+      -
+        name: Check exif PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} php --ri exif
       -
         name: Update apt cache
         run: docker exec -t imagine-${{ matrix.php-version }} apt-get update -q
       -
         name: Update apt packages
         run: docker exec -t imagine-${{ matrix.php-version }} apt-get upgrade -qy
-      -
-        name: Fix Let's Encrypt CA certificate
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions @fix_letsencrypt
       -
         name: Inspect container environment
         id: inspect
@@ -156,16 +158,10 @@ jobs:
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif $LIBHEIF_VERSION
       -
         name: Install Composer
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions @composer-2
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --install-composer --composer-version=2
       -
         name: Install xdebug PHP extension (without enabling it)
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 -e IPE_DONT_ENABLE=1 imagine-${{ matrix.php-version }} install-php-extensions xdebug
-      -
-        name: Install exif PHP extension
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions exif
-      -
-        name: Check exif PHP extension
-        run: docker exec -t imagine-${{ matrix.php-version }} php --ri exif
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --dont-enable ${{ matrix.xdebug || 'xdebug' }}
       -
         name: Cleanup
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install cleanup
@@ -213,15 +209,6 @@ jobs:
         config:
           # GraphicsMagic versions: http://www.graphicsmagick.org/NEWS.html
           # ImageMagick versions: https://www.imagemagick.org/download/releases
-          - php-version: "5.5"
-            graphicsmagic-version: "1.3.23"
-            imagemagick-version: "6.8.9-10"
-          - php-version: "5.6"
-            graphicsmagic-version: "1.3.36"
-            imagemagick-version: "7.1.0-8"
-          - php-version: "7.0"
-            graphicsmagic-version: "1.3.36"
-            imagemagick-version: "7.1.0-8"
           - php-version: "7.1"
             graphicsmagic-version: "1.3.36"
             imagemagick-version: "7.1.0-8"
@@ -252,12 +239,24 @@ jobs:
           - php-version: "8.5"
             graphicsmagic-version: "1.3.36"
             imagemagick-version: "7.1.0-8"
+            # No gmagick release supports PHP 8.5 yet: this is the fix of https://github.com/vitoc/gmagick/pull/59
+            gmagick: gh:vitoc/gmagick@2fed131a3e4a52b9cd9ef07d400ee16915d23d2a
           - php-version: "8.6"
             graphicsmagic-version: "1.3.50"
             imagemagick-version: "7.1.2-38"
+            # No imagick release supports PHP 8.6 yet
+            imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
         extensions:
           - "gd-gmagick"
           - "gd-imagick"
+        exclude:
+          # gmagick doesn't compile with PHP 8.6 yet
+          - config:
+              php-version: "8.6"
+              graphicsmagic-version: "1.3.50"
+              imagemagick-version: "7.1.2-38"
+              imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
+            extensions: "gd-gmagick"
     steps:
       -
         name: Checkout
@@ -289,7 +288,7 @@ jobs:
       -
         name: Install gmagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions gmagick
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes ${{ matrix.config.gmagick || 'gmagick' }}
       -
         name: Check gmagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
@@ -301,7 +300,7 @@ jobs:
       -
         name: Install imagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-imagick-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions imagick
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes ${{ matrix.config.imagick || 'imagick' }}
       -
         name: Check imagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-imagick-') }}
@@ -309,7 +308,7 @@ jobs:
       -
         name: Install gd PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions gd
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes gd
       -
         name: Check gd PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
