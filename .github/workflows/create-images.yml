@@ -9,8 +9,62 @@ on:
     paths:
       - .github/workflows/create-images.yml
       - "docker/**"
+  workflow_dispatch:
+
+env:
+  # The version of git to be installed if the default one is too old - see https://github.com/git/git/releases
+  GIT_VERSION: 2.33.0
+  # The version of libaom to be installed - see https://aomedia.googlesource.com/aom/+refs
+  LIBAOM_VERSION: 3.1.2
+  # The version of libdav1d to be installed - see https://code.videolan.org/videolan/dav1d/-/tags
+  LIBDAV1D_VERSION: 0.9.2
+  # The commit of libyuv to be installed (newer ones require CMake 3.16) - see https://chromium.googlesource.com/libyuv/libyuv/+log
+  LIBYUV_VERSION: d359a9f922af840b043535d43cf9d38b220d102e
+  # The version of libavif to be installed - see https://github.com/AOMediaCodec/libavif/tags
+  LIBAVIF_VERSION: 1.3.0
+  # The version of libde265 to be installed - see https://github.com/strukturag/libde265/releases
+  LIBDE265_VERSION: 1.0.8
+  # The version of libheif to be installed - see # https://github.com/strukturag/libheif/releases
+  LIBHEIF_VERSION: 1.12.0
 
 jobs:
+  download-sources:
+    name: Download sources
+    runs-on: ubuntu-latest
+    steps:
+      -
+        name: Checkout
+        uses: actions/checkout@v7
+      -
+        name: Restore cache
+        uses: actions/cache@v6
+        with:
+          path: sources
+          key: sources-${{ hashFiles('.github/workflows/create-images.yml', 'docker/imagine-install') }}
+          restore-keys: sources-
+      -
+        name: Download sources
+        run: |
+          mkdir -p sources
+          touch sources.start
+          sleep 1
+          sh ./docker/imagine-install download sources libaom "$LIBAOM_VERSION"
+          sh ./docker/imagine-install download sources libdav1d "$LIBDAV1D_VERSION"
+          sh ./docker/imagine-install download sources libyuv "$LIBYUV_VERSION"
+          sh ./docker/imagine-install download sources libavif "$LIBAVIF_VERSION"
+          sh ./docker/imagine-install download sources libde265 "$LIBDE265_VERSION"
+          sh ./docker/imagine-install download sources libheif "$LIBHEIF_VERSION"
+          for version in $(yq '.jobs["build-final-images"].strategy.matrix.config[]["graphicsmagic-version"]' .github/workflows/create-images.yml | sort -u); do
+            sh ./docker/imagine-install download sources graphicsmagick "$version"
+          done
+          for version in $(yq '.jobs["build-final-images"].strategy.matrix.config[]["imagemagick-version"]' .github/workflows/create-images.yml | sort -u); do
+            sh ./docker/imagine-install download sources imagemagick "$version"
+          done
+          # Remove the archives restored from older caches that are no longer used
+          find sources -type f ! -newer sources.start -print -delete
+          rm sources.start
+          ls -l sources
+
   inspect:
     name: Inspect environment
     runs-on: ubuntu-latest
@@ -23,10 +77,10 @@ jobs:
           PUBLISH_IMAGES=no
           if [ "$GITHUB_REPOSITORY" != 'php-imagine/docker-builder' ]; then
             echo "This is not the production repository: docker images won't be published"
-          elif [ "$GITHUB_EVENT_NAME" != 'push' ]; then
-            echo "This is a '$GITHUB_EVENT_NAME' event, not a 'push' event: docker images won't be published"
+          elif [ "$GITHUB_EVENT_NAME" != 'push' ] && [ "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]; then
+            echo "This is a '$GITHUB_EVENT_NAME' event, not a 'push' or 'workflow_dispatch' event: docker images won't be published"
           elif [ "$GITHUB_REF" != 'refs/heads/main' ]; then
-            echo "This is a push to '$GITHUB_REF', not to 'refs/heads/main' docker images won't be published"
+            echo "This is a run for '$GITHUB_REF', not for 'refs/heads/main': docker images won't be published"
           else
             echo 'Docker images will be published'
             PUBLISH_IMAGES=yes
@@ -38,26 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - inspect
-    env:
-      # The version of git to be installed if the default one is too old - see https://github.com/git/git/releases
-      GIT_VERSION: 2.33.0
-      # The version of libaom to be installed - see https://aomedia.googlesource.com/aom/+refs
-      LIBAOM_VERSION: 3.1.2
-      # The version of libdav1d to be installed - see https://code.videolan.org/videolan/dav1d/-/tags
-      LIBDAV1D_VERSION: 0.9.2
-      # The version of libavif to be installed - see https://github.com/AOMediaCodec/libavif/tags
-      LIBAVIF_VERSION: 0.9.2
-      # The version of libde265 to be installed - see https://github.com/strukturag/libde265/releases
-      LIBDE265_VERSION: 1.0.8
-      # The version of libheif to be installed - see # https://github.com/strukturag/libheif/releases
-      LIBHEIF_VERSION: 1.12.0
+      - download-sources
     strategy:
       fail-fast: false
       matrix:
         php-version:
-          - "5.5"
-          - "5.6"
-          - "7.0"
           - "7.1"
           - "7.2"
           - "7.3"
@@ -67,17 +106,30 @@ jobs:
           - "8.2"
           - "8.3"
           - "8.4"
+          - "8.5"
+          - "8.6"
+        include:
+          # No xdebug release supports PHP 8.6 yet
+          - php-version: "8.6"
+            xdebug: gh:xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
     steps:
       -
         name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+      -
+        name: Restore sources
+        uses: actions/cache/restore@v6
+        with:
+          path: sources
+          key: sources-${{ hashFiles('.github/workflows/create-images.yml', 'docker/imagine-install') }}
+          fail-on-cache-miss: true
       -
         name: Create initial image
         run: |
           PHP_VERSION_DOCKERSUFFIX=''
-          if [ "${{ matrix.php-version }}" = '8.5' ]; then
-            PHP_VERSION_DOCKERSUFFIX='-rc'
-          fi
+          #if [ "${{ matrix.php-version }}" = '8.7' ]; then
+          #  PHP_VERSION_DOCKERSUFFIX='-rc'
+          #fi
           docker build \
             --build-arg "PHP_VERSION=${{ matrix.php-version }}" \
             --build-arg "PHP_VERSION_DOCKERSUFFIX=$PHP_VERSION_DOCKERSUFFIX" \
@@ -87,7 +139,7 @@ jobs:
             ./docker
       -
         name: Create container
-        run: docker create -t --name imagine-${{ matrix.php-version }} "ghcr.io/php-imagine/test:${{ matrix.php-version }}-temp" bash
+        run: docker create -t --name imagine-${{ matrix.php-version }} --volume "$GITHUB_WORKSPACE/sources:/imagine-sources:ro" "ghcr.io/php-imagine/test:${{ matrix.php-version }}-temp" bash
       -
         name: Start container
         run: docker start imagine-${{ matrix.php-version }}
@@ -95,17 +147,18 @@ jobs:
         name: Temp
         run: docker exec -t imagine-${{ matrix.php-version }} ls -al /usr/local/bin/
       -
-        name: Fix apt
-        run: docker exec -t imagine-${{ matrix.php-version }} imagine-fix-apt
+        # This must be the first step that uses apt: by installing system packages, install-php-extensions fixes the apt repositories of archived Debian versions
+        name: Install exif PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --apt-debian-fix-archived=yes --fix-letsencrypt=yes --keep-systempackager-cache=yes exif
+      -
+        name: Check exif PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} php --ri exif
       -
         name: Update apt cache
         run: docker exec -t imagine-${{ matrix.php-version }} apt-get update -q
       -
         name: Update apt packages
         run: docker exec -t imagine-${{ matrix.php-version }} apt-get upgrade -qy
-      -
-        name: Fix Let's Encrypt CA certificate
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions @fix_letsencrypt
       -
         name: Inspect container environment
         id: inspect
@@ -138,7 +191,7 @@ jobs:
       -
         name: Install libyuv
         if: ${{ steps.inspect.outputs.avif-support == 'yes' || steps.inspect.outputs.heic-support == 'yes' }}
-        run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libyuv
+        run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libyuv $LIBYUV_VERSION
       -
         name: Install libavif ${{ env.LIBAVIF_VERSION }}
         if: ${{ steps.inspect.outputs.avif-support == 'yes' }}
@@ -152,17 +205,17 @@ jobs:
         if: ${{ steps.inspect.outputs.heic-support == 'yes' }}
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif $LIBHEIF_VERSION
       -
+        name: Install gd PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes gd
+      -
+        name: Check gd PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} php --ri gd
+      -
         name: Install Composer
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions @composer-2
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --install-composer --composer-version=2
       -
         name: Install xdebug PHP extension (without enabling it)
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 -e IPE_DONT_ENABLE=1 imagine-${{ matrix.php-version }} install-php-extensions xdebug
-      -
-        name: Install exif PHP extension
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.php-version }} install-php-extensions exif
-      -
-        name: Check exif PHP extension
-        run: docker exec -t imagine-${{ matrix.php-version }} php --ri exif
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --dont-enable ${{ matrix.xdebug || 'xdebug' }}
       -
         name: Cleanup
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install cleanup
@@ -182,14 +235,14 @@ jobs:
       -
         name: Upload image
         if: needs.inspect.outputs.publish == 'no'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: base-image-${{ matrix.php-version }}
           path: /tmp/base-image-${{ matrix.php-version }}.tgz
       -
         name: Login to the container registry
         if: needs.inspect.outputs.publish == 'yes'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -206,19 +259,11 @@ jobs:
       - inspect
       - build-base-images
     strategy:
+      fail-fast: false
       matrix:
         config:
           # GraphicsMagic versions: http://www.graphicsmagick.org/NEWS.html
           # ImageMagick versions: https://www.imagemagick.org/download/releases
-          - php-version: "5.5"
-            graphicsmagic-version: "1.3.23"
-            imagemagick-version: "6.8.9-10"
-          - php-version: "5.6"
-            graphicsmagic-version: "1.3.36"
-            imagemagick-version: "7.1.0-8"
-          - php-version: "7.0"
-            graphicsmagic-version: "1.3.36"
-            imagemagick-version: "7.1.0-8"
           - php-version: "7.1"
             graphicsmagic-version: "1.3.36"
             imagemagick-version: "7.1.0-8"
@@ -246,17 +291,35 @@ jobs:
           - php-version: "8.4"
             graphicsmagic-version: "1.3.36"
             imagemagick-version: "7.1.0-8"
+          - php-version: "8.5"
+            graphicsmagic-version: "1.3.36"
+            imagemagick-version: "7.1.0-8"
+            # No gmagick release supports PHP 8.5 yet: this is the fix of https://github.com/vitoc/gmagick/pull/59
+            gmagick: gh:vitoc/gmagick@2fed131a3e4a52b9cd9ef07d400ee16915d23d2a
+          - php-version: "8.6"
+            graphicsmagic-version: "1.3.50"
+            imagemagick-version: "7.1.2-38"
+            # No imagick release supports PHP 8.6 yet
+            imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
         extensions:
           - "gd-gmagick"
           - "gd-imagick"
+        exclude:
+          # gmagick doesn't compile with PHP 8.6 yet
+          - config:
+              php-version: "8.6"
+              graphicsmagic-version: "1.3.50"
+              imagemagick-version: "7.1.2-38"
+              imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
+            extensions: "gd-gmagick"
     steps:
       -
         name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       -
         name: Download base image
         if: needs.inspect.outputs.publish == 'no'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: base-image-${{ matrix.config.php-version }}
           path: /tmp/
@@ -265,8 +328,15 @@ jobs:
         if: needs.inspect.outputs.publish == 'no'
         run: docker load --input /tmp/base-image-${{ matrix.config.php-version }}.tgz
       -
+        name: Restore sources
+        uses: actions/cache/restore@v6
+        with:
+          path: sources
+          key: sources-${{ hashFiles('.github/workflows/create-images.yml', 'docker/imagine-install') }}
+          fail-on-cache-miss: true
+      -
         name: Create container
-        run: docker create -t --name imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} "ghcr.io/php-imagine/test:${{ matrix.config.php-version }}" bash
+        run: docker create -t --name imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} --volume "$GITHUB_WORKSPACE/sources:/imagine-sources:ro" "ghcr.io/php-imagine/test:${{ matrix.config.php-version }}" bash
       -
         name: Start container
         run: docker start imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }}
@@ -280,7 +350,7 @@ jobs:
       -
         name: Install gmagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions gmagick
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes ${{ matrix.config.gmagick || 'gmagick' }}
       -
         name: Check gmagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
@@ -292,19 +362,11 @@ jobs:
       -
         name: Install imagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-imagick-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions imagick
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes ${{ matrix.config.imagick || 'imagick' }}
       -
         name: Check imagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-imagick-') }}
         run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} php --ri imagick
-      -
-        name: Install gd PHP extension
-        if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
-        run: docker exec -t -e IPE_KEEP_SYSPKG_CACHE=1 imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions gd
-      -
-        name: Check gd PHP extension
-        if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
-        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} php --ri gd
       -
         name: Cleanup
         run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} imagine-install cleanup
@@ -320,7 +382,7 @@ jobs:
       -
         name: Login to the container registry
         if: needs.inspect.outputs.publish == 'yes'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
