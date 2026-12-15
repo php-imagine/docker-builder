@@ -214,6 +214,10 @@ jobs:
         name: Install Composer
         run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --install-composer --composer-version=2
       -
+        # Composer needs it to extract the packages
+        name: Install unzip
+        run: docker exec -t imagine-${{ matrix.php-version }} apt-get install -qy --no-install-recommends unzip
+      -
         name: Install xdebug PHP extension (without enabling it)
         run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --dont-enable ${{ matrix.xdebug || 'xdebug' }}
       -
