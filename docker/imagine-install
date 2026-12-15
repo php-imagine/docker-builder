@@ -305,7 +305,7 @@ installLibavif() {
     extractSource "$fetchSource_result" "$installLibavif_dir"
     mkdir "$installLibavif_dir/libavif-$1/build"
 	cd "$installLibavif_dir/libavif-$1/build"
-	cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DAVIF_CODEC_AOM=ON -DCMAKE_INSTALL_LIBDIR:PATH=lib
+	cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DAVIF_CODEC_AOM=SYSTEM -DAVIF_LIBYUV=SYSTEM -DCMAKE_INSTALL_LIBDIR:PATH=lib
 	make -j$(nproc) install
 	cd - >/dev/null
     rm -rf "$installLibavif_dir"
