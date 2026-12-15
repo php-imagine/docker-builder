@@ -205,6 +205,12 @@ jobs:
         if: ${{ steps.inspect.outputs.heic-support == 'yes' }}
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif $LIBHEIF_VERSION
       -
+        name: Install gd PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes gd
+      -
+        name: Check gd PHP extension
+        run: docker exec -t imagine-${{ matrix.php-version }} php --ri gd
+      -
         name: Install Composer
         run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --install-composer --composer-version=2
       -
@@ -361,14 +367,6 @@ jobs:
         name: Check imagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-imagick-') }}
         run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} php --ri imagick
-      -
-        name: Install gd PHP extension
-        if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
-        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} install-php-extensions --keep-systempackager-cache=yes gd
-      -
-        name: Check gd PHP extension
-        if: ${{ contains(format('-{0}-', matrix.extensions), '-gd-') }}
-        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} php --ri gd
       -
         name: Cleanup
         run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} imagine-install cleanup
