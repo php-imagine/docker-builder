@@ -5,6 +5,140 @@ set -o errexit
 
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/imagine-utilities"
 
+# The directory that may contain the source archives downloaded in advance
+IMAGINE_SOURCES_DIR="${IMAGINE_SOURCES_DIR:-/imagine-sources}"
+
+# Get the names that the source archive of a component may have.
+#
+# Arguments:
+#   $1: the component
+#   $2: the version
+#
+# Output variable:
+#   getSourceFileNames_result: space-separated list of the file names
+getSourceFileNames() {
+    case "$1" in
+        graphicsmagick)
+            getSourceFileNames_result="GraphicsMagick-$2.tar.gz GraphicsMagick-$2.tar.xz"
+            ;;
+        imagemagick)
+            getSourceFileNames_result="ImageMagick-$2.tar.xz"
+            ;;
+        *)
+            getSourceFileNames_result="$1-$2.tar.gz"
+            ;;
+    esac
+}
+
+# Get the URL of the source archive of a component.
+#
+# Arguments:
+#   $1: the component
+#   $2: the version
+#
+# Output variable:
+#   getSourceUrl_result: the URL
+getSourceUrl() {
+    case "$1" in
+        git)
+            getSourceUrl_result="https://codeload.github.com/git/git/tar.gz/refs/tags/v$2"
+            ;;
+        libaom)
+            getSourceUrl_result="https://storage.googleapis.com/aom-releases/libaom-$2.tar.gz"
+            ;;
+        libdav1d)
+            getSourceUrl_result="https://code.videolan.org/videolan/dav1d/-/archive/$2/dav1d-$2.tar.gz"
+            ;;
+        libyuv)
+            getSourceUrl_result="https://chromium.googlesource.com/libyuv/libyuv/+archive/$2.tar.gz"
+            ;;
+        libavif)
+            getSourceUrl_result="https://codeload.github.com/AOMediaCodec/libavif/tar.gz/refs/tags/v$2"
+            ;;
+        libde265)
+            getSourceUrl_result="https://github.com/strukturag/libde265/releases/download/v$2/libde265-$2.tar.gz"
+            ;;
+        libheif)
+            getSourceUrl_result="https://github.com/strukturag/libheif/releases/download/v$2/libheif-$2.tar.gz"
+            ;;
+        graphicsmagick)
+            getSourceUrl_result=''
+            # Recent versions are only available as .tar.xz
+            for getSourceUrl_candidate in \
+                "http://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${2%.*}/GraphicsMagick-$2.tar.gz" \
+                "ftp://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${2%.*}/GraphicsMagick-$2.tar.gz" \
+                "http://78.108.103.11/MIRROR/ftp/GraphicsMagick/${2%.*}/GraphicsMagick-$2.tar.gz" \
+                "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$2/GraphicsMagick-$2.tar.gz" \
+                "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick-history/${2%.*}/GraphicsMagick-$2.tar.gz" \
+                "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$2/GraphicsMagick-$2.tar.xz" \
+                "ftp://ftp.graphicsmagick.org/pub/GraphicsMagick/${2%.*}/GraphicsMagick-$2.tar.gz"
+            do
+                if curl -ksLfI -o /dev/null "$getSourceUrl_candidate"; then
+                    getSourceUrl_result="$getSourceUrl_candidate"
+                    break
+                fi
+            done
+            if [ -z "$getSourceUrl_result" ]; then
+                printf 'Unable to find the source code of GraphicsMagick v%s\n' "$2" >&2
+                return 1
+            fi
+            ;;
+        imagemagick)
+            getSourceUrl_result="https://download.imagemagick.org/archive/releases/ImageMagick-$2.tar.xz"
+            ;;
+        *)
+            printf 'Unrecognized component: "%s"\n' "$1" >&2
+            return 1
+            ;;
+    esac
+}
+
+# Get the source archive of a component, from IMAGINE_SOURCES_DIR or by downloading it.
+#
+# Arguments:
+#   $1: the component
+#   $2: the version
+#   $3: the directory where the archive is downloaded if it's not in IMAGINE_SOURCES_DIR
+#
+# Output variable:
+#   fetchSource_result: the path of the archive
+fetchSource() {
+    getSourceFileNames "$1" "$2"
+    for fetchSource_name in $getSourceFileNames_result; do
+        if [ -f "$IMAGINE_SOURCES_DIR/$fetchSource_name" ]; then
+            fetchSource_result="$IMAGINE_SOURCES_DIR/$fetchSource_name"
+            printf 'Using %s\n' "$fetchSource_result"
+            return 0
+        fi
+    done
+    getSourceUrl "$1" "$2"
+    if [ "$1" = graphicsmagick ]; then
+        fetchSource_name="${getSourceUrl_result##*/}"
+    fi
+    fetchSource_result="$3/$fetchSource_name"
+    printf 'Downloading %s... ' "$getSourceUrl_result"
+    # Download to a temporary file, so that an interrupted download never leaves an incomplete archive
+    curl -ksSLf --retry 5 -o "$fetchSource_result.tmp" "$getSourceUrl_result"
+    mv "$fetchSource_result.tmp" "$fetchSource_result"
+    printf 'done.\n'
+}
+
+# Extract a source archive.
+#
+# Arguments:
+#   $1: the path of the archive
+#   $2: the directory where the archive should be extracted
+extractSource() {
+    case "$1" in
+        *.xz)
+            tar xJmf "$1" -C "$2"
+            ;;
+        *)
+            tar xzmf "$1" -C "$2"
+            ;;
+    esac
+}
+
 # Install git.
 # If it's too old to be used in GitHub Actions we'll build it.
 #
@@ -18,10 +152,9 @@ installGit() {
     fi
     echo 'Compiling git since the system-provided one is too old'
     installAptPackages '^libcurl[0-9]*-gnutls$ ^libexpat[0-9]*$ gettext ^zlib([0-9]+[a-z]*)$' 'libssl-dev ^libcurl[0-9]*-gnutls-dev$ ^libexpat[0-9]*-dev$ ^zlib([0-9]+[a-z]*)?-dev$'
-    printf 'Downloading git v%s... ' "$1"
     installGit_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://codeload.github.com/git/git/tar.gz/refs/tags/v$1 | tar xzm -C "$installGit_dir"
-    printf 'done.\n'
+    fetchSource git "$1" "$installGit_dir"
+    extractSource "$fetchSource_result" "$installGit_dir"
     cd "$installGit_dir/git-$1"
     make -j$(nproc) prefix=/usr/local install
     cd - >/dev/null
@@ -45,10 +178,9 @@ installLibaom() {
         return 1
     fi
     installAptPackages '' 'cmake ninja-build nasm'
-    printf 'Downloading libaom v%s... ' "$1"
     installLibaom_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://storage.googleapis.com/aom-releases/libaom-$1.tar.gz | tar xzm -C "$installLibaom_dir"
-    printf 'done.\n'
+    fetchSource libaom "$1" "$installLibaom_dir"
+    extractSource "$fetchSource_result" "$installLibaom_dir"
 	mkdir "$installLibaom_dir/my.build"
 	cd "$installLibaom_dir/my.build"
 	cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=1 -DENABLE_DOCS=0 -DENABLE_EXAMPLES=0 -DENABLE_TESTDATA=0 -DENABLE_TESTS=0 -DENABLE_TOOLS=0 -DCMAKE_INSTALL_LIBDIR:PATH=lib ..
@@ -75,10 +207,9 @@ installLibdav1d() {
         return 1
     fi
     installAptPackages '' 'meson ninja-build nasm'
-    printf 'Downloading libdav1d v%s... ' "$1"
     installLibdav1d_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://code.videolan.org/videolan/dav1d/-/archive/$1/dav1d-$1.tar.gz | tar xzm -C "$installLibdav1d_dir"
-    printf 'done.\n'
+    fetchSource libdav1d "$1" "$installLibdav1d_dir"
+    extractSource "$fetchSource_result" "$installLibdav1d_dir"
     mkdir "$installLibdav1d_dir/dav1d-$1/build"
 	cd "$installLibdav1d_dir/dav1d-$1/build"
 	meson --buildtype release -Dprefix=/usr ..
@@ -108,10 +239,9 @@ installLibyuv() {
         return 1
     fi
     installAptPackages '^libjpeg[0-9]*-turbo' 'cmake ^libjpeg[0-9]*-turbo-dev'
-    printf 'Downloading libyuv... '
     installLibyuv_dir="$(mktemp -d)"
-	curl -ksSLf --retry 5 -o - https://chromium.googlesource.com/libyuv/libyuv/+archive/refs/heads/main.tar.gz | tar xzm -C "$installLibyuv_dir"
-    printf 'done.\n'
+    fetchSource libyuv "$1" "$installLibyuv_dir"
+    extractSource "$fetchSource_result" "$installLibyuv_dir"
 	mkdir "$installLibyuv_dir/build"
 	cd "$installLibyuv_dir/build"
     printf '\nconfigure_file(imaginepatch-libyuv.pc.in imaginepatch-libyuv.pc @ONLY)\n' >>../CMakeLists.txt
@@ -170,10 +300,9 @@ installLibavif() {
         return 1
     fi
     installAptPackages '' 'cmake'
-    printf 'Downloading libavif v%s... ' "$1"
     installLibavif_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://codeload.github.com/AOMediaCodec/libavif/tar.gz/refs/tags/v$1 | tar xzm -C "$installLibavif_dir"
-    printf 'done.\n'
+    fetchSource libavif "$1" "$installLibavif_dir"
+    extractSource "$fetchSource_result" "$installLibavif_dir"
     mkdir "$installLibavif_dir/libavif-$1/build"
 	cd "$installLibavif_dir/libavif-$1/build"
 	cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DAVIF_CODEC_AOM=ON -DCMAKE_INSTALL_LIBDIR:PATH=lib
@@ -204,10 +333,9 @@ installLibde265() {
         return 1
     fi
     installAptPackages '' 'automake libtool'
-    printf 'Downloading libde265 v%s... ' "$1"
     installLibde265_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://github.com/strukturag/libde265/releases/download/v$1/libde265-$1.tar.gz | tar xzm -C "$installLibde265_dir"
-    printf 'done.\n'
+    fetchSource libde265 "$1" "$installLibde265_dir"
+    extractSource "$fetchSource_result" "$installLibde265_dir"
     cd "$installLibde265_dir/libde265-$1"
     autoreconf -f -i
     ./configure
@@ -242,10 +370,9 @@ installLibheif() {
         return 1
     fi
     installAptPackages '^libjpeg[0-9]*-turbo ^libpng[0-9\-]*$ ^libx265(-[0-9\.\-]+)?$' 'automake libtool ^libjpeg[0-9]*-turbo-dev libpng-dev libx265-dev'
-    printf 'Downloading libheif v%s... ' "$1"
     installLibheif_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - https://github.com/strukturag/libheif/releases/download/v$1/libheif-$1.tar.gz | tar xzm -C "$installLibheif_dir"
-    printf 'done.\n'
+    fetchSource libheif "$1" "$installLibheif_dir"
+    extractSource "$fetchSource_result" "$installLibheif_dir"
     cd "$installLibheif_dir/libheif-$1"
     autoreconf -f -i
     ./configure --disable-examples
@@ -325,38 +452,9 @@ installGraphicsmagick() {
     installAptPackages \
         "^libz[0-9\-]*$ ^libjpeg[0-9]*-turbo ^libpng[0-9\-]*$ ^libjbig[0-9\-]*$ ^libtiff[0-9]*$ ^libwebp[0-9]*$ ^libwebpdemux[0-9]*$ ^libwebpmux[0-9]*$ libxml2 ^liblcms2[0-9\-]*$ ^libfreetype[0-9]*$ $installGraphicsmagick_zstd" \
         "libbz2-dev ^libjpeg[0-9]*-turbo-dev libpng-dev libjbig-dev libtiff-dev libwebp-dev libxml2-dev liblcms2-dev ^libfreetype[0-9]*-dev$ $installGraphicsmagick_zstdDev"
-    installGraphicsmagick_url=''
-    # Recent versions are only available as .tar.xz
-    for installGraphicsmagick_candidate in \
-        "http://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
-        "ftp://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
-        "http://78.108.103.11/MIRROR/ftp/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
-        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$1/GraphicsMagick-$1.tar.gz" \
-        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick-history/${1%.*}/GraphicsMagick-$1.tar.gz" \
-        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$1/GraphicsMagick-$1.tar.xz" \
-        "ftp://ftp.graphicsmagick.org/pub/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
-    do
-        if curl -ksLfI -o /dev/null "$installGraphicsmagick_candidate"; then
-            installGraphicsmagick_url="$installGraphicsmagick_candidate"
-            break
-        fi
-    done
-    if [ -z "$installGraphicsmagick_url" ]; then
-        printf 'Unable to find the source code of GraphicsMagick v%s\n' "$1" >&2
-        return 1
-    fi
-    case "$installGraphicsmagick_url" in
-        *.xz)
-            installGraphicsmagick_tarFlags=xJm
-            ;;
-        *)
-            installGraphicsmagick_tarFlags=xzm
-            ;;
-    esac
-    printf 'Downloading GraphicsMagick v%s from %s... ' "$1" "$installGraphicsmagick_url"
     installGraphicsmagick_dir="$(mktemp -d)"
-    curl -ksSLf --retry 5 -o - "$installGraphicsmagick_url" | tar $installGraphicsmagick_tarFlags -C "$installGraphicsmagick_dir"
-    printf 'done.\n'
+    fetchSource graphicsmagick "$1" "$installGraphicsmagick_dir"
+    extractSource "$fetchSource_result" "$installGraphicsmagick_dir"
     cd "$installGraphicsmagick_dir/GraphicsMagick-$1"
     CFLAGS='-Wno-misleading-indentation -Wno-unused-const-variable -Wno-pointer-compare -Wno-tautological-compare' ./configure --disable-static --enable-shared
     make V=0 -j$(nproc) install
@@ -382,9 +480,8 @@ installImagemagick() {
         "^libz[0-9\-]*$ ^libjpeg[0-9]*-turbo ^libpng[0-9\-]*$ ^libjbig[0-9\-]*$ ^libtiff[0-9]*$ ^libwebp[0-9]*$ ^libwebpdemux[0-9]*$ ^libwebpmux[0-9]*$ libxml2 ^liblcms2[0-9\-]*$ ^libfreetype[0-9]*$ $installImagemagick_zstd ^libopenjp2[0-9\-]*$ ^libdjvulibre[0-9]*$ ^libwmf[0-9\.\-]*$ ^libfontconfig[0-9]*$ ^libzip[0-9]*$" \
         "libbz2-dev ^libjpeg[0-9]*-turbo-dev libpng-dev libjbig-dev libtiff-dev libwebp-dev libxml2-dev liblcms2-dev ^libfreetype[0-9]*-dev$ $installImagemagick_zstdDev ^libopenjp2[0-9\-]*-dev$ libdjvulibre-dev libwmf-dev libfontconfig-dev libzip-dev"
     installImagemagick_dir="$(mktemp -d)"
-    printf 'Downloading ImageMagick v%s... ' "$1"
-    curl -ksSLf --retry 5 -o - https://download.imagemagick.org/archive/releases/ImageMagick-$1.tar.xz | tar xJm -C "$installImagemagick_dir"
-    printf 'done.\n'
+    fetchSource imagemagick "$1" "$installImagemagick_dir"
+    extractSource "$fetchSource_result" "$installImagemagick_dir"
     cd "$installImagemagick_dir/ImageMagick-$1"
     ./configure --disable-docs --disable-static --enable-shared
     make V=0 -j$(nproc) install
@@ -420,7 +517,7 @@ case "$1" in
         installLibdav1d "$2"
         ;;
     libyuv)
-        installLibyuv
+        installLibyuv "$2"
         ;;
     libavif)
         installLibavif "$2"
@@ -436,6 +533,12 @@ case "$1" in
         ;;
     imagemagick)
         installImagemagick "$2"
+        ;;
+    download)
+        IMAGINE_SOURCES_DIR="$2"
+        fetchSource "$3" "$4" "$2"
+        # Mark the archive as used, so that the old ones can be detected
+        touch "$fetchSource_result"
         ;;
     cleanup)
         uninstallAptDevPackages
