@@ -375,7 +375,8 @@ installLibheif() {
     extractSource "$fetchSource_result" "$installLibheif_dir"
     cd "$installLibheif_dir/libheif-$1"
     autoreconf -f -i
-    ./configure --disable-examples
+    # libheif always uses -Werror, and recent compilers emit new warnings
+    CXXFLAGS='-g -O2 -Wno-error=maybe-uninitialized' ./configure --disable-examples
     make V=0 -j$(nproc) install
     cd - >/dev/null
     rm -rf "$installLibheif_dir"
