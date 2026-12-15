@@ -158,7 +158,7 @@ jobs:
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif $LIBHEIF_VERSION
       -
         name: Install Composer
-        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --install-composer --composer-version=2
+        run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --install-composer --composer-version=2
       -
         name: Install xdebug PHP extension (without enabling it)
         run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes --dont-enable ${{ matrix.xdebug || 'xdebug' }}
