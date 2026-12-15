@@ -287,15 +287,15 @@ installLibavif() {
         echo 'libavif not installed because the system does not support AVIF' >&2
         return 1
     fi
-    if ! pkg-config --list-all | grep -E '^(lib)?aom\s' >/dev/null; then
+    if ! pkg-config --list-all | grep -Eq '^(lib)?aom\s'; then
         echo 'libavif not installed because libaom is not installed' >&2
         return 1
     fi
-    if ! pkg-config --list-all | grep -E '^(lib)?dav1d\s' >/dev/null; then
+    if ! pkg-config --list-all | grep -Eq '^(lib)?dav1d\s'; then
         echo 'libavif not installed because libdav1d is not installed' >&2
         return 1
     fi
-    if ! pkg-config --list-all | grep -E '^(lib)?yuv\s' >/dev/null; then
+    if ! pkg-config --list-all | grep -Eq '^(lib)?yuv\s'; then
         echo 'libavif not installed because libyuv is not installed' >&2
         return 1
     fi
@@ -361,11 +361,11 @@ installLibheif() {
         echo 'libheif not installed because the system does not support HEIC' >&2
         return 1
     fi
-    if ! pkg-config --list-all | grep -E '^(lib)?aom\s' >/dev/null; then
+    if ! pkg-config --list-all | grep -Eq '^(lib)?aom\s'; then
         echo 'libheif not installed because libaom is not installed' >&2
         return 1
     fi
-    if ! pkg-config --list-all | grep -E '^(lib)?de265\s' >/dev/null; then
+    if ! pkg-config --list-all | grep -Eq '^(lib)?de265\s'; then
         echo 'libheif not installed because libde265 is not installed' >&2
         return 1
     fi
@@ -478,7 +478,7 @@ installImagemagick() {
         installImagemagick_zstdDev='^libzstd[0-9]*-dev$'
     fi
     # libheif.pc requires x265.pc, removed by the cleanup of the base image
-    if pkg-config --list-all | grep -E '^(lib)?heif\s' >/dev/null; then
+    if pkg-config --list-all | grep -Eq '^(lib)?heif\s'; then
         installImagemagick_x265Dev='libx265-dev'
     else
         installImagemagick_x265Dev=''
