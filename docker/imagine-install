@@ -325,25 +325,37 @@ installGraphicsmagick() {
     installAptPackages \
         "^libz[0-9\-]*$ ^libjpeg[0-9]*-turbo ^libpng[0-9\-]*$ ^libjbig[0-9\-]*$ ^libtiff[0-9]*$ ^libwebp[0-9]*$ ^libwebpdemux[0-9]*$ ^libwebpmux[0-9]*$ libxml2 ^liblcms2[0-9\-]*$ ^libfreetype[0-9]*$ $installGraphicsmagick_zstd" \
         "libbz2-dev ^libjpeg[0-9]*-turbo-dev libpng-dev libjbig-dev libtiff-dev libwebp-dev libxml2-dev liblcms2-dev ^libfreetype[0-9]*-dev$ $installGraphicsmagick_zstdDev"
-    installGraphicsmagick_url="http://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
-    if ! curl -ksLfI -o /dev/null $installGraphicsmagick_url; then
-        installGraphicsmagick_url="ftp://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
-        if ! curl -ksLfI -o /dev/null $installGraphicsmagick_url; then
-            installGraphicsmagick_url="http://78.108.103.11/MIRROR/ftp/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
-            if ! curl -ksLfI -o /dev/null $installGraphicsmagick_url; then
-                installGraphicsmagick_url="http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$1/GraphicsMagick-$1.tar.gz"
-                if ! curl -ksLfI -o /dev/null $installGraphicsmagick_url; then
-                    installGraphicsmagick_url="http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick-history/${1%.*}/GraphicsMagick-$1.tar.gz"
-                    if ! curl -ksLfI -o /dev/null $installGraphicsmagick_url; then
-                        installGraphicsmagick_url="ftp://ftp.graphicsmagick.org/pub/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
-                    fi
-                fi
-            fi
+    installGraphicsmagick_url=''
+    # Recent versions are only available as .tar.xz
+    for installGraphicsmagick_candidate in \
+        "http://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
+        "ftp://ftp.icm.edu.pl/pub/unix/graphics/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
+        "http://78.108.103.11/MIRROR/ftp/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz" \
+        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$1/GraphicsMagick-$1.tar.gz" \
+        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick-history/${1%.*}/GraphicsMagick-$1.tar.gz" \
+        "http://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/$1/GraphicsMagick-$1.tar.xz" \
+        "ftp://ftp.graphicsmagick.org/pub/GraphicsMagick/${1%.*}/GraphicsMagick-$1.tar.gz"
+    do
+        if curl -ksLfI -o /dev/null "$installGraphicsmagick_candidate"; then
+            installGraphicsmagick_url="$installGraphicsmagick_candidate"
+            break
         fi
+    done
+    if [ -z "$installGraphicsmagick_url" ]; then
+        printf 'Unable to find the source code of GraphicsMagick v%s\n' "$1" >&2
+        return 1
     fi
+    case "$installGraphicsmagick_url" in
+        *.xz)
+            installGraphicsmagick_tarFlags=xJm
+            ;;
+        *)
+            installGraphicsmagick_tarFlags=xzm
+            ;;
+    esac
     printf 'Downloading GraphicsMagick v%s from %s... ' "$1" "$installGraphicsmagick_url"
     installGraphicsmagick_dir="$(mktemp -d)"
-    curl -ksSLf -o - "$installGraphicsmagick_url" | tar xzm -C "$installGraphicsmagick_dir"
+    curl -ksSLf -o - "$installGraphicsmagick_url" | tar $installGraphicsmagick_tarFlags -C "$installGraphicsmagick_dir"
     printf 'done.\n'
     cd "$installGraphicsmagick_dir/GraphicsMagick-$1"
     CFLAGS='-Wno-misleading-indentation -Wno-unused-const-variable -Wno-pointer-compare -Wno-tautological-compare' ./configure --disable-static --enable-shared
@@ -371,7 +383,7 @@ installImagemagick() {
         "libbz2-dev ^libjpeg[0-9]*-turbo-dev libpng-dev libjbig-dev libtiff-dev libwebp-dev libxml2-dev liblcms2-dev ^libfreetype[0-9]*-dev$ $installImagemagick_zstdDev ^libopenjp2[0-9\-]*-dev$ libdjvulibre-dev libwmf-dev libfontconfig-dev libzip-dev"
     installImagemagick_dir="$(mktemp -d)"
     printf 'Downloading ImageMagick v%s... ' "$1"
-    curl -ksSLf -o - https://www.imagemagick.org/download/releases/ImageMagick-$1.tar.xz | tar xJm -C "$installImagemagick_dir"
+    curl -ksSLf -o - https://download.imagemagick.org/archive/releases/ImageMagick-$1.tar.xz | tar xJm -C "$installImagemagick_dir"
     printf 'done.\n'
     cd "$installImagemagick_dir/ImageMagick-$1"
     ./configure --disable-docs --disable-static --enable-shared
