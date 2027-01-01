@@ -305,7 +305,7 @@ installLibavif() {
     extractSource "$fetchSource_result" "$installLibavif_dir"
     mkdir "$installLibavif_dir/libavif-$1/build"
 	cd "$installLibavif_dir/libavif-$1/build"
-	cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DAVIF_CODEC_AOM=SYSTEM -DAVIF_LIBYUV=SYSTEM -DCMAKE_INSTALL_LIBDIR:PATH=lib
+	cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DAVIF_CODEC_AOM=SYSTEM -DAVIF_CODEC_DAV1D=SYSTEM -DAVIF_LIBYUV=SYSTEM -DCMAKE_INSTALL_LIBDIR:PATH=lib
 	make -j$(nproc) install
 	cd - >/dev/null
     rm -rf "$installLibavif_dir"
@@ -382,7 +382,11 @@ installLibheif() {
     else
         # Since version 1.16.0 libheif can only be built with CMake
         installAptPackages '' 'cmake'
-        cmake -S . -B my.build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=OFF -DWITH_EXAMPLES=OFF -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF -DCMAKE_INSTALL_LIBDIR:PATH=lib
+        installLibheif_dav1d=OFF
+        if pkg-config --list-all | grep -Eq '^(lib)?dav1d\s'; then
+            installLibheif_dav1d=ON
+        fi
+        cmake -S . -B my.build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=OFF -DWITH_EXAMPLES=OFF -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_DAV1D=$installLibheif_dav1d -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF -DCMAKE_INSTALL_LIBDIR:PATH=lib
         make -C my.build -j$(nproc) install
     fi
     cd - >/dev/null
