@@ -374,10 +374,17 @@ installLibheif() {
     fetchSource libheif "$1" "$installLibheif_dir"
     extractSource "$fetchSource_result" "$installLibheif_dir"
     cd "$installLibheif_dir/libheif-$1"
-    autoreconf -f -i
-    # libheif always uses -Werror, and recent compilers emit new warnings
-    CXXFLAGS='-g -O2 -Wno-error=maybe-uninitialized' ./configure --disable-examples
-    make V=0 -j$(nproc) install
+    if [ -f configure.ac ]; then
+        autoreconf -f -i
+        # libheif always uses -Werror, and recent compilers emit new warnings
+        CXXFLAGS='-g -O2 -Wno-error=maybe-uninitialized' ./configure --disable-examples
+        make V=0 -j$(nproc) install
+    else
+        # Since version 1.16.0 libheif can only be built with CMake
+        installAptPackages '' 'cmake'
+        cmake -S . -B my.build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DENABLE_PLUGIN_LOADING=OFF -DWITH_EXAMPLES=OFF -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF -DCMAKE_INSTALL_LIBDIR:PATH=lib
+        make -C my.build -j$(nproc) install
+    fi
     cd - >/dev/null
     rm -rf "$installLibheif_dir"
     ldconfig

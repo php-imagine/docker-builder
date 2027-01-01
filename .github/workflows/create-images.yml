@@ -24,8 +24,8 @@ env:
   LIBAVIF_VERSION: 1.3.0
   # The version of libde265 to be installed - see https://github.com/strukturag/libde265/releases
   LIBDE265_VERSION: 1.0.8
-  # The version of libheif to be installed (newer ones can't be built with autotools) - see # https://github.com/strukturag/libheif/releases
-  LIBHEIF_VERSION: 1.15.2
+  # The version of libheif to be installed - see # https://github.com/strukturag/libheif/releases
+  LIBHEIF_VERSION: 1.12.0
 
 jobs:
   download-sources:
@@ -54,6 +54,9 @@ jobs:
           sh ./docker/imagine-install download sources libavif "$LIBAVIF_VERSION"
           sh ./docker/imagine-install download sources libde265 "$LIBDE265_VERSION"
           sh ./docker/imagine-install download sources libheif "$LIBHEIF_VERSION"
+          for version in $(yq '.jobs["build-base-images"].strategy.matrix.include[] | select(has("libheif")) | .libheif' .github/workflows/create-images.yml | sort -u); do
+            sh ./docker/imagine-install download sources libheif "$version"
+          done
           for version in $(yq '.jobs["build-final-images"].strategy.matrix.config[]["graphicsmagic-version"]' .github/workflows/create-images.yml | sort -u); do
             sh ./docker/imagine-install download sources graphicsmagick "$version"
           done
@@ -109,6 +112,9 @@ jobs:
           - "8.5"
           - "8.6"
         include:
+          # GraphicsMagick 1.3.50 can't be compiled with old libheif versions
+          - php-version: "8.5"
+            libheif: "1.23.7"
           # No xdebug release supports PHP 8.6 yet
           - php-version: "8.6"
             xdebug: gh:xdebug/xdebug@61a5212380bbd6f4f173ac4b869ba43fc8f5168f
@@ -205,9 +211,9 @@ jobs:
         if: ${{ steps.inspect.outputs.heic-support == 'yes' }}
         run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libde265 $LIBDE265_VERSION
       -
-        name: Install libheif ${{ env.LIBHEIF_VERSION }}
+        name: Install libheif ${{ matrix.libheif || env.LIBHEIF_VERSION }}
         if: ${{ steps.inspect.outputs.heic-support == 'yes' }}
-        run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif $LIBHEIF_VERSION
+        run: docker exec -t imagine-${{ matrix.php-version }} imagine-install libheif ${{ matrix.libheif || env.LIBHEIF_VERSION }}
       -
         name: Install gd PHP extension
         run: docker exec -t imagine-${{ matrix.php-version }} install-php-extensions --keep-systempackager-cache=yes gd
