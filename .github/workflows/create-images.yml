@@ -332,8 +332,6 @@ jobs:
           - php-version: "8.6"
             graphicsmagic-version: "1.3.50"
             imagemagick-version: "7.1.2-38"
-            # No imagick release supports PHP 8.6 yet
-            imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
         extensions:
           - "gd-gmagick"
           - "gd-imagick"
@@ -343,7 +341,6 @@ jobs:
               php-version: "8.6"
               graphicsmagic-version: "1.3.50"
               imagemagick-version: "7.1.2-38"
-              imagick: gh:Imagick/imagick@6e058f221ce6e51173608b99da6e47e45b621934
             extensions: "gd-gmagick"
     steps:
       -
