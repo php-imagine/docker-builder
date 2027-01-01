@@ -24,8 +24,8 @@ env:
   LIBAVIF_VERSION: 1.3.0
   # The version of libde265 to be installed - see https://github.com/strukturag/libde265/releases
   LIBDE265_VERSION: 1.0.8
-  # The version of libheif to be installed - see # https://github.com/strukturag/libheif/releases
-  LIBHEIF_VERSION: 1.12.0
+  # The version of libheif to be installed (newer ones can't be built with autotools) - see # https://github.com/strukturag/libheif/releases
+  LIBHEIF_VERSION: 1.15.2
 
 jobs:
   download-sources:
@@ -301,6 +301,8 @@ jobs:
             imagemagick-version: "7.1.0-8"
           - php-version: "8.5"
             graphicsmagic-version: "1.3.50"
+            # The other GraphicsMagick builds use the default (8 bits)
+            graphicsmagic-quantum-depth: "16"
             imagemagick-version: "7.1.0-8"
             # No gmagick release supports PHP 8.5 yet: this is the fix of https://github.com/vitoc/gmagick/pull/59
             gmagick: gh:vitoc/gmagick@2fed131a3e4a52b9cd9ef07d400ee16915d23d2a
@@ -354,7 +356,7 @@ jobs:
       -
         name: Install GraphicsMagic
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
-        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} imagine-install graphicsmagick ${{ matrix.config.graphicsmagic-version }}
+        run: docker exec -t imagine-${{ matrix.config.php-version }}-${{ matrix.extensions }} imagine-install graphicsmagick ${{ matrix.config.graphicsmagic-version }} ${{ matrix.config.graphicsmagic-quantum-depth }}
       -
         name: Install gmagick PHP extension
         if: ${{ contains(format('-{0}-', matrix.extensions), '-gmagick-') }}
